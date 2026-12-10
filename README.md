@@ -38,7 +38,12 @@ Live test page (GitHub Pages): https://kmberry1989.github.io/stopspeak-silent-ch
   Chrome); iOS Safari does not expose it and the page says so honestly. Logged at
   stop start/end and every check-in. At 10% or lower the page suggests a 5-minute
   window and prioritises the log + last known location. Simulated battery slider
-  (TEST) and a dead-zone warning toggle included.
+  (TEST) and a dead-zone warning toggle included. **Battery triggers (both in,
+  switchable):** automatic opt-in trigger — fires once when the battery hits the
+  low threshold (default 10%, adjustable 5/10/15/20%) or when the dead-zone toggle
+  is turned on, logging last known location + battery and showing the simulated
+  contacts message; and a big manual "Low battery — send my last location" button
+  the driver can tap any time. Both are logged.
 
 ## Rules the test follows
 

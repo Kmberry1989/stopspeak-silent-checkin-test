@@ -111,6 +111,24 @@
       is not read as danger.
       <div class="row"><button id="btnShortWindow">Switch check-in window to 5 min</button></div>
     </div>
+    <h3>Battery triggers — automatic and manual (both test options)</h3>
+    <p class="muted">Kyle picked <b>all of the above</b>: both triggers below are in, switchable. Either one logs
+      the last known location + battery level and shows the simulated contacts message. Both are logged.</p>
+    <label><input type="checkbox" id="ckAutoBattery" style="width:auto"> <b>Automatic low-battery alert (OPT-IN only)</b> — when the battery hits the threshold below, or the dead-zone toggle is on, automatically log the last known location + battery level and prepare/show the simulated contacts message with last location + battery.</label>
+    <p class="note">On a real iPhone the web page <b>cannot read battery at all</b> — iOS Safari does not expose it —
+      so the automatic trigger cannot fire from a real reading there. In this test, use the simulated battery
+      slider above to try it. The automatic trigger is opt-in: off unless the driver turns it on in advance.</p>
+    <label>Low-battery threshold
+      <select id="selBatteryThreshold">
+        <option value="5">5%</option>
+        <option value="10" selected>10%</option>
+        <option value="15">15%</option>
+        <option value="20">20%</option>
+      </select>
+    </label>
+    <div class="row"><button class="primary" id="btnSendLowBattery" style="min-height:64px;font-size:19px">Low battery — send my last location</button></div>
+    <p class="muted">Manual trigger: tap any time. It logs the location + battery level and shows the simulated
+      contacts message. Use it when you feel the phone dying, before it is too late.</p>
     <label><input type="checkbox" id="ckDeadZone" style="width:auto"> Entering a dead zone (TEST) — about to lose signal</label>
     <div class="note hidden" id="deadZoneWarn"><b>Dead zone ahead.</b> You are about to enter an area with no signal.
       Check in now and share your location before signal is lost — after that, the server can only use the last
@@ -399,7 +417,7 @@ const state = {
   c1:false, c2:false, log:[],
   share:{score:false,reason:false,duration:false,datetime:false,location:false,route:false,speed:false,
     recording:false,silence:false,watch:false,officer:false,outcome:false,battery:false},
-  battery:{real:null,simulated:null,useSim:false,charging:null},
+  battery:{real:null,simulated:null,useSim:false,charging:null,autoOptIn:false,threshold:10,autoFired:false,deadFired:false},
   contactShare:{1:{score:true,location:true,reason:false,duration:false},
     2:{score:false,location:false,reason:false,duration:false}},
   trip:{active:false,etaAt:0,deadline:0,graceMin:15,home:"",dest:"",arrived:false,missed:false,duress:false,startedAt:0},
@@ -739,8 +757,44 @@ function refreshBatteryDisplay(){
       "Priority: stop log + last known location are sent/uploaded first, before anything else. Contacts are told the battery level, " +
       "so a dead phone is not read as danger.");
   }
+  /* Automatic trigger (opt-in only): fire once when the battery crosses the threshold. */
+  const th = state.battery.threshold;
+  if(state.battery.autoOptIn && lvl !== null && lvl <= th && !state.battery.autoFired){
+    state.battery.autoFired = true;
+    fireBatteryAlert("AUTOMATIC — battery hit " + lvl + "% (threshold " + th + "%, opt-in on)");
+  } else if(lvl !== null && lvl > th){
+    state.battery.autoFired = false; // battery recovered (e.g. plugged in) — re-arm for the next drop
+  }
   renderSharePreview();
 }
+function fireBatteryAlert(trigger){
+  const msg = "StopSpeak: [Name]'s phone battery is at " + batteryText() + ". Last known location: " + locText() +
+    ". This message was prepared because " + trigger + ". This is NOT danger — the phone may simply die soon. " +
+    "If you cannot reach them, try again in a few minutes; if worried and still unreachable, call 911, or 1-888-373-7888. Do not confront anyone.";
+  simMsg(msg);
+  logEvent("Battery alert", trigger,
+    "Last known location + battery level logged and simulated contacts message shown. Location: " + locText() +
+    ". Battery: " + batteryText() + ". Priority in the real design: stop log + last known location go first, before anything else.");
+}
+$("btnSendLowBattery").onclick = ()=>{
+  fireBatteryAlert("MANUAL — driver tapped “Low battery — send my last location”");
+};
+$("ckAutoBattery").addEventListener("change", e=>{
+  state.battery.autoOptIn = e.target.checked;
+  if(!state.battery.autoOptIn) state.battery.autoFired = false;
+  logEvent("Battery", "AUTOMATIC LOW-BATTERY ALERT " + (state.battery.autoOptIn ? "OPTED IN" : "OPTED OUT"),
+    state.battery.autoOptIn
+      ? "Automatic trigger ON (opt-in). It will fire once when the battery hits " + state.battery.threshold + "%, or when the dead-zone toggle is turned on. " +
+        "Note: on a real iPhone the web page cannot read battery at all, so the automatic trigger cannot fire from a real reading there — use the simulated slider in this test."
+      : "Automatic trigger OFF. The manual “Low battery — send my last location” button still works any time.");
+  refreshBatteryDisplay();
+});
+$("selBatteryThreshold").addEventListener("change", e=>{
+  state.battery.threshold = parseInt(e.target.value,10);
+  state.battery.autoFired = false; // re-arm so a new threshold can fire
+  logEvent("Battery", "THRESHOLD CHANGED", "Low-battery threshold set to " + state.battery.threshold + "%. Automatic trigger re-armed.");
+  refreshBatteryDisplay();
+});
 if(navigator.getBattery){
   navigator.getBattery().then(b=>{
     const upd = ()=>{ state.battery.real = Math.round(b.level*100); state.battery.charging = b.charging; refreshBatteryDisplay(); };
@@ -772,7 +826,12 @@ $("ckDeadZone").addEventListener("change", e=>{
     logEvent("Dead zone", "DEAD ZONE AHEAD",
       "Driver is about to enter a known dead zone (TEST toggle). Warning shown: check in now and share location before signal is lost. " +
       "After entry, only the last known location is available, honestly labelled stale, and the server timer keeps the deadline.");
+    if(state.battery.autoOptIn && !state.battery.deadFired){
+      state.battery.deadFired = true;
+      fireBatteryAlert("AUTOMATIC — dead-zone toggle turned on (opt-in on)");
+    }
   } else {
+    state.battery.deadFired = false;
     logEvent("Dead zone", "DEAD ZONE CLEARED", "Dead-zone warning dismissed (TEST toggle off).");
   }
 });
@@ -1106,6 +1165,7 @@ $("btnReset").onclick = ()=>{
   state.photoAttached = false; state.thumb = false; state.taps = 0;
   state.trip = {active:false,etaAt:0,deadline:0,graceMin:15,home:"",dest:"",arrived:false,missed:false,duress:false,startedAt:0};
   state.signal = {lost:false,lostAt:0,lastKnown:{lat:40.47369,lng:-86.12187,acc:"±62 m",at:0}};
+  state.battery.autoFired = false; state.battery.deadFired = false;
   simMoveStep = 0;
   Object.keys(state.share).forEach(k=>{ state.share[k] = false; });
   document.querySelectorAll("#sharePicker input[type=checkbox]").forEach(cb=>{ cb.checked = false; });
